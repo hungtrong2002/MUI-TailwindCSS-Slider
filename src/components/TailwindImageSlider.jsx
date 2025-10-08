@@ -1,17 +1,56 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useMemo, useRef } from "react";
 import { useSwipeable } from "react-swipeable";
 
-export default function TailwindImageSlider({ images }) {
-  const [index, setIndex] = useState(0);
+export default function TailwindImageSlider({
+  images = [],
+  autoPlayDelay = 4000,
+}) {
+  const [index, setIndex] = useState(1);
   const [isPaused, setIsPaused] = useState(false);
+  const [isTransitioning, setIsTransitioning] = useState(true);
+  const [slidesPerView, setSlidesPerView] = useState(getSlidesPerView());
+  const intervalRef = useRef(null);
 
-  // Responsive slides per view
-  const slidesPerView = window.innerWidth < 768 ? 1 : 3; // <768px: 1 ảnh, >=768px: 3 ảnh
+  // ---------------- Responsive ----------------
+  function getSlidesPerView() {
+    if (typeof window === "undefined") return 1;
+    return window.innerWidth < 768 ? 1 : 3;
+  }
+
+  useEffect(() => {
+    const handleResize = () => {
+      clearTimeout(window.__resizeTimer);
+      window.__resizeTimer = setTimeout(() => {
+        const spv = getSlidesPerView();
+        setSlidesPerView(spv);
+        setIndex(1);
+      }, 150);
+    };
+    handleResize();
+    window.addEventListener("resize", handleResize);
+    return () => window.removeEventListener("resize", handleResize);
+  }, [images]);
+
   const totalSlides = Math.ceil(images.length / slidesPerView);
 
-  const nextSlide = () => setIndex((prev) => (prev + 1) % totalSlides);
-  const prevSlide = () =>
-    setIndex((prev) => (prev - 1 + totalSlides) % totalSlides);
+  // ---------------- Group slides ----------------
+  const realSlides = useMemo(() => {
+    const result = [];
+    for (let i = 0; i < totalSlides; i++) {
+      const start = i * slidesPerView;
+      result.push(images.slice(start, start + slidesPerView));
+    }
+    return result;
+  }, [images, totalSlides, slidesPerView]);
+
+  const extendedSlides = useMemo(() => {
+    if (realSlides.length <= 1) return realSlides;
+    return [realSlides[realSlides.length - 1], ...realSlides, realSlides[0]];
+  }, [realSlides]);
+
+  // ---------------- Controls ----------------
+  const nextSlide = () => setIndex((prev) => prev + 1);
+  const prevSlide = () => setIndex((prev) => prev - 1);
 
   const handlers = useSwipeable({
     onSwipedLeft: nextSlide,
@@ -19,84 +58,117 @@ export default function TailwindImageSlider({ images }) {
     trackMouse: true,
   });
 
+  // ---------------- Auto play ----------------
   useEffect(() => {
-    if (isPaused) return;
-    const timer = setInterval(nextSlide, 4000);
-    return () => clearInterval(timer);
-  }, [index, isPaused]);
+    if (isPaused || extendedSlides.length <= 1) return;
+    intervalRef.current = setInterval(nextSlide, autoPlayDelay);
+    return () => clearInterval(intervalRef.current);
+  }, [isPaused, autoPlayDelay, extendedSlides.length, slidesPerView]);
 
-  if (!images || images.length === 0) return null;
+  // ---------------- Infinite loop ----------------
+  useEffect(() => {
+    if (!isTransitioning) return;
 
+    if (index === extendedSlides.length - 1) {
+      setTimeout(() => {
+        setIsTransitioning(false);
+        setIndex(1);
+      }, 700);
+    } else if (index === 0) {
+      setTimeout(() => {
+        setIsTransitioning(false);
+        setIndex(extendedSlides.length - 2);
+      }, 700);
+    }
+  }, [index, extendedSlides.length]);
+
+  useEffect(() => {
+    if (!isTransitioning) {
+      const id = setTimeout(() => setIsTransitioning(true), 50);
+      return () => clearTimeout(id);
+    }
+  }, [isTransitioning]);
+
+  if (!images?.length) return null;
+
+  // ---------------- Render ----------------
   return (
     <div
       {...handlers}
       onMouseEnter={() => setIsPaused(true)}
       onMouseLeave={() => setIsPaused(false)}
-      className="w-full max-w-7xl mx-auto px-4 md:px-8"
+      className="relative w-full max-w-[1280px] mx-auto select-none"
     >
-      <div className="relative w-full h-[350px] md:h-[450px] lg:h-[500px] overflow-hidden rounded-2xl shadow-lg">
+      {/* -------- SLIDER AREA (ảnh) -------- */}
+      <div className="relative overflow-hidden w-full rounded-2xl h-[340px] sm:h-[420px] md:h-[480px] lg:h-[520px]">
+        {/* SLIDES */}
         <div
-          className="flex h-full transition-transform duration-700 ease-in-out"
-          style={{ transform: `translateX(-${index * 100}%)` }}
+          className="flex h-full"
+          style={{
+            transition: isTransitioning ? "transform 0.7s ease-in-out" : "none",
+            transform: `translateX(-${index * 100}%)`,
+          }}
         >
-          {Array.from({ length: totalSlides }).map((_, slideIndex) => (
+          {extendedSlides.map((group, slideIndex) => (
             <div
               key={slideIndex}
-              className="flex w-full flex-shrink-0 gap-4 px-1"
+              className="flex flex-shrink-0 w-full gap-7  h-full"
             >
-              {images
-                .slice(
-                  slideIndex * slidesPerView,
-                  slideIndex * slidesPerView + slidesPerView
-                )
-                .map((img) => (
-                  <div
-                    key={img.id}
-                    className={`w-full md:w-1/3 h-full relative`}
-                  >
-                    <img
-                      src={img.urls.small}
-                      alt={img.alt_description || img.user.name}
-                      className="w-full h-full object-cover rounded-lg"
-                      loading="lazy"
-                    />
-                    <div className="absolute bottom-2 left-2 right-2 bg-black/40 text-white text-sm p-1 rounded">
+              {group.map((img, imgIndex) => (
+                <div
+                  key={`${slideIndex}-${imgIndex}`}
+                  className="flex-1 relative overflow-hidden rounded-xl"
+                >
+                  <img
+                    src={img.urls?.small || img.src}
+                    alt={img.alt_description || img.alt || "Ảnh"}
+                    loading="lazy"
+                    className="absolute inset-0 w-full h-full object-cover"
+                  />
+                  {img.user?.name && (
+                    <div className="absolute bottom-2 left-2 right-2 bg-black/40 text-white text-sm rounded px-1 py-0.5 text-left">
                       {img.user.name}
                     </div>
-                  </div>
-                ))}
+                  )}
+                </div>
+              ))}
             </div>
           ))}
         </div>
+      </div>
 
-        {/* Controls */}
+      {/* -------- DOT PAGINATION -------- */}
+      <div className="absolute -bottom-8 left-0 right-0 flex justify-center gap-2">
+        {realSlides.map((_, i) => (
+          <button
+            key={i}
+            onClick={() => setIndex(i + 1)}
+            className={`w-3 h-3 rounded-full transition-all duration-300 ${
+              i + 1 === index
+                ? "bg-yellow-400 scale-125"
+                : "bg-gray-300 hover:bg-gray-400"
+            }`}
+          />
+        ))}
+      </div>
+
+      {/* -------- CONTROL BUTTONS (sát mép ngoài) -------- */}
+      <div className="absolute top-0 left-1/2 -translate-x-1/2 w-screen h-full flex justify-between items-center pointer-events-none">
         <button
           onClick={prevSlide}
-          aria-label="Previous Slide"
-          className="absolute top-1/2 left-[-20px] md:left-4 -translate-y-1/2 bg-white/70 hover:bg-white p-3 md:p-4 rounded-full shadow transition z-10"
+          aria-label="Previous"
+          className="pointer-events-auto bg-yellow-400 hover:bg-yellow-500 text-black font-bold p-2 sm:p-3 md:p-4 rounded-xl shadow-lg ml-2 sm:ml-4 transition"
         >
-          ◀
-        </button>
-        <button
-          onClick={nextSlide}
-          aria-label="Next Slide"
-          className="absolute top-1/2 right-[-20px] md:right-4 -translate-y-1/2 bg-white/70 hover:bg-white p-3 md:p-4 rounded-full shadow transition z-10"
-        >
-          ▶
+          ❮
         </button>
 
-        {/* Dots */}
-        <div className="absolute bottom-4 w-full flex justify-center gap-2 z-10">
-          {Array.from({ length: totalSlides }).map((_, i) => (
-            <span
-              key={i}
-              onClick={() => setIndex(i)}
-              className={`w-3 h-3 md:w-4 md:h-4 rounded-full cursor-pointer transition-colors ${
-                i === index ? "bg-blue-500" : "bg-gray-300"
-              }`}
-            />
-          ))}
-        </div>
+        <button
+          onClick={nextSlide}
+          aria-label="Next"
+          className="pointer-events-auto bg-yellow-400 hover:bg-yellow-500 text-black font-bold p-2 sm:p-3 md:p-4 rounded-xl shadow-lg mr-2 sm:mr-4 transition"
+        >
+          ❯
+        </button>
       </div>
     </div>
   );

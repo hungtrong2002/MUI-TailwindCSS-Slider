@@ -5,7 +5,7 @@ export default function SearchBox({ query, setQuery }) {
     <div className="w-full max-w-7xl mx-auto px-4 md:px-8 mb-6">
       <input
         type="text"
-        placeholder="Tìm ảnh theo tác giả..."
+        placeholder="Search photos by topic ..."
         className="w-full p-3 border rounded-lg shadow focus:ring-2 focus:ring-blue-500 outline-none"
         value={query}
         onChange={(e) => setQuery(e.target.value)}
