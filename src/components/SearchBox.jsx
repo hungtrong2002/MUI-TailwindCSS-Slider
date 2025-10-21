@@ -2,7 +2,7 @@ import React from "react";
 
 export default function SearchBox({ query, setQuery }) {
   return (
-    <div className="w-full max-w-7xl mx-auto px-4 md:px-8 mb-6">
+    <div className="w-full max-w-[1280px] mx-auto px-3 sm:px-4 md:px-6 mb-6">
       <input
         type="text"
         placeholder="Search photos by topic ..."
